@@ -1,18 +1,29 @@
 const RATE = Number(process.env.RATE_LIMIT_PER_MIN || 5);
 const WINDOW_MS = 60_000;
+
+// Sliding window per user
 const buckets = new Map();
 
 export function checkAndConsume(userId, nowMs = Date.now()) {
-  const wStart = nowMs - WINDOW_MS;
-  const ent = buckets.get(userId) || { ts: nowMs, cnt: 0 };
-  if (ent.ts < wStart) {
-    ent.ts = nowMs;
-    ent.cnt = 0;
+  let timestamps = buckets.get(userId) || [];
+
+  // Remove expired timestamps
+  timestamps = timestamps.filter(ts => nowMs - ts < WINDOW_MS);
+
+  if (timestamps.length >= RATE) {
+    return {
+      ok: false,
+      remaining: 0,
+      resetMs: timestamps[0] + WINDOW_MS,
+    };
   }
-  ent.cnt += 1;
-  buckets.set(userId, ent);
-  const ok = ent.cnt <= RATE;
-  const resetMs = ent.ts + WINDOW_MS;
-  const remaining = Math.max(RATE - ent.cnt, 0);
-  return { ok, remaining, resetMs };
+
+  timestamps.push(nowMs);
+  buckets.set(userId, timestamps);
+
+  return {
+    ok: true,
+    remaining: RATE - timestamps.length,
+    resetMs: timestamps[0] + WINDOW_MS,
+  };
 }
